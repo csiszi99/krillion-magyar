@@ -115,6 +115,7 @@ let clockOff = 0;                   // hostNow - localNow
 let myAns = {};                     // qi -> {text, ok, tier, name}
 let tick = null, lastNudge = 0, wake = null;
 let rejected = []; // {q: kérdés-id, t: tipp}
+let lastSec = -1, lastTickSec = -1, lastEndRound = 0, lastQKey = '';
 
 function newState(code) {
   return {code, phase: 'lobby', round: 0, qids: [], qi: 0, endsAt: 0,
@@ -328,9 +329,9 @@ function renderQuestion(s, fresh) {
   $('g-cat').textContent = q.cat;
   $('g-q').textContent = q.q;
   $('g-hint').textContent = q.hint || '';
-  const pts = depthOf(s, myPid);
-  $('g-depth').textContent = `${pts * 10} m · ${pts} pont`;
-  setSea(pts);
+  setDepth(depthOf(s, myPid));
+  const qkey = s.round + ':' + s.qi;
+  if (qkey !== lastQKey) { lastQKey = qkey; const c = $('g-card'); c.classList.remove('enter', 'shake'); void c.offsetWidth; c.classList.add('enter'); $('fx').innerHTML = ''; lastSec = -1; lastTickSec = -1; }
   const mine = myAns[s.qi];
   const me = s.players.find(p => p.pid === myPid);
   const done = (me && me.done) || (mine && mine.ok);
@@ -354,8 +355,16 @@ function startTick() {
     }
     if (!V) return;
     const left = Math.max(0, V.endsAt - hostNow());
-    if (V.phase === 'countdown') { $('g-count').textContent = Math.ceil(left / 1000) || ''; $('g-bar').style.transform = 'scaleX(1)'; }
-    else if (V.phase === 'question') { const f = left / Q_TIME; $('g-bar').style.transform = `scaleX(${f})`; $('g-bar').classList.toggle('low', f < .25); }
+    const sec = Math.ceil(left / 1000);
+    if (V.phase === 'countdown') {
+      if (sec !== lastSec && sec > 0) { lastSec = sec; $('g-count').innerHTML = `<span>${sec}</span>`; sfx.count(); }
+      $('g-bar').style.transform = 'scaleX(1)';
+    } else if (V.phase === 'question') {
+      const f = left / Q_TIME; $('g-bar').style.transform = `scaleX(${f})`; $('g-bar').classList.toggle('low', f < .25);
+      if (lastSec !== 'go' && lastSec >= 0 && lastSec <= 3) { sfx.go(); }
+      if (sec !== lastTickSec) { lastTickSec = sec; const mine = myAns[V.qi]; if (sec <= 5 && sec > 0 && !(mine && mine.ok)) sfx.tick(); }
+      if (lastSec !== 'go') lastSec = 'go';
+    }
     else if (V.phase === 'reveal') { $('r-auto').textContent = role === 'solo' ? '' : `Következő kérdés ${Math.ceil(left / 1000)} mp múlva…`; }
   };
   draw(); tick = setInterval(draw, 100);
@@ -368,10 +377,12 @@ function sendAnswer(text) {
   if (!m) {
     if (rejected.length < 40 && !rejected.some(r => r.q === q.id && norm(r.t) === norm(text))) rejected.push({q: q.id, t: text.slice(0, 60)});
     $('g-fb').innerHTML = `<span class="badge no">„${esc(text)}” nem fogadható el – próbálj mást!</span>`;
-    $('g-in').select(); return;
+    const c = $('g-card'); c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake');
+    sfx.reject(); $('g-in').select(); return;
   }
   myAns[V.qi] = {text, ok: true, tier: m.tier, name: m.name};
-  $('g-fb').innerHTML = `<div>${esc(m.name)}</div>${tierBadge(m.tier)}`;
+  $('g-fb').innerHTML = `<div class="ans">${esc(m.name)}</div>${tierBadge(m.tier)}`;
+  sfx.accept(m.tier); fxBubbles(3 + m.tier * 2); if (m.tier >= 5) { fxSparks(m.tier === 6 ? 26 : 16); sfx.rare(m.tier); }
   $('g-in').disabled = $('g-send').disabled = true;
   if (role === 'guest') { try { hostConn.send({t: 'ans', qi: V.qi, text}); } catch {} }
   else submitAnswer(myPid, text);
@@ -384,7 +395,8 @@ function renderReveal(s, fresh) {
   $('r-q').textContent = q.q;
   const names = Object.fromEntries(s.players.map(p => [p.pid, p.name]));
   const rows = [...r.rows].sort((a, b) => b.pts - a.pts);
-  $('r-list').innerHTML = rows.map(x => `<li><span class="nm">${esc(names[x.pid] || '?')}${x.pid === myPid ? ' (te)' : ''}</span>
+  if (fresh) sfx.reveal();
+  $('r-list').innerHTML = rows.map((x, i) => `<li style="--i:${i}"><span class="nm">${esc(names[x.pid] || '?')}${x.pid === myPid ? ' (te)' : ''}</span>
     <span class="an">${x.name ? esc(x.name) : '<i>nincs válasz</i>'}</span>
     ${x.tier ? tierBadge(x.tier) : ''}${x.bonus ? `<span class="bonus">+${x.bonus} egyedi!</span>` : ''}
     <span class="pts">${x.pts} p</span></li>`).join('');
@@ -392,7 +404,7 @@ function renderReveal(s, fresh) {
   $('r-common').textContent = r.common.join(', ');
   $('b-next').hidden = !isHostish();
   $('b-next').textContent = s.qi + 1 < s.qids.length ? 'Következő kérdés' : 'Kör eredménye';
-  setSea(depthOf(s, myPid));
+  setDepth(depthOf(s, myPid));
   startTick();
 }
 
@@ -406,15 +418,15 @@ function renderEnd(s) {
   const rows = Object.entries(last.per).map(([pid, a]) => ({pid, a, t: a.reduce((x, y) => x + y, 0)})).sort((x, y) => y.t - x.t);
   const qh = s.qids.map((_, i) => `<th>${i + 1}.</th>`).join('');
   $('e-round').innerHTML = `<thead><tr><th>#</th><th>Játékos</th>${qh}<th>Pont</th><th>Mélység</th></tr></thead><tbody>` +
-    rows.map((r, i) => `<tr class="${r.pid === myPid ? 'me' : ''} ${i === 0 && rows.length > 1 && r.t > 0 ? 'first' : ''}"><td>${i + 1}.</td><td>${esc(last.names[r.pid] || '?')}</td>${r.a.map(x => `<td>${x}</td>`).join('')}<td class="b">${r.t}</td><td>${r.t * 10} m</td></tr>`).join('') + '</tbody>';
+    rows.map((r, i) => `<tr style="--i:${i}" class="${r.pid === myPid ? 'me' : ''} ${i === 0 && rows.length > 1 && r.t > 0 ? 'first' : ''}"><td>${i + 1}.</td><td>${esc(last.names[r.pid] || '?')}</td>${r.a.map(x => `<td>${x}</td>`).join('')}<td class="b">${r.t}</td><td>${r.t * 10} m</td></tr>`).join('') + '</tbody>';
   $('e-sess').innerHTML = `<thead><tr><th>#</th><th>Játékos</th><th>Körök</th>${solo ? '' : '<th>Győzelem</th>'}<th>Legjobb kör</th><th>Összesen</th></tr></thead><tbody>` +
-    s.session.map((p, i) => `<tr class="${p.pid === myPid ? 'me' : ''}"><td>${i + 1}.</td><td>${esc(p.name)}${p.online ? '' : ' (kilépett)'}</td><td>${p.rounds}</td>${solo ? '' : `<td>${p.wins}</td>`}<td>${p.best * 10} m</td><td class="b">${p.total} p</td></tr>`).join('') + '</tbody>';
+    s.session.map((p, i) => `<tr style="--i:${i + rows.length}" class="${p.pid === myPid ? 'me' : ''}"><td>${i + 1}.</td><td>${esc(p.name)}${p.online ? '' : ' (kilépett)'}</td><td>${p.rounds}</td>${solo ? '' : `<td>${p.wins}</td>`}<td>${p.best * 10} m</td><td class="b">${p.total} p</td></tr>`).join('') + '</tbody>';
   $('e-sess-h').textContent = solo ? 'A mostani játékod összesítője' : 'A session összesítője';
   $('b-again').hidden = !isHostish();
   $('b-home').textContent = solo ? 'Főmenü' : 'Kilépés a szobából';
   setMsg('e-msg', role === 'guest' ? 'A gazda indíthatja a következő kört.' : '');
   const me = rows.find(r => r.pid === myPid);
-  if (me) setSea(me.t);
+  if (lastEndRound !== last.round) { lastEndRound = last.round; const won = rows.length > 1 && rows[0].pid === myPid && rows[0].t > 0; sfx.end(won); }
   if (solo) { const best = store.get('mm_best', 0); if (me && me.t > best) { store.set('mm_best', me.t); toast(`Új egyéni rekord: ${me.t * 10} m!`); } }
 }
 
@@ -426,13 +438,85 @@ function sendRejected() {
   try { fetch(`https://docs.google.com/forms/d/e/${LOG_FORM.id}/formResponse`, {method: 'POST', mode: 'no-cors', body}).catch(() => {}); } catch {}
 }
 
-/* ====== Hangulat: minél mélyebb, annál sötétebb ====== */
-function setSea(pts) { document.querySelector('.sea').style.filter = `brightness(${Math.max(.45, 1 - pts / 900)}) saturate(${1 + pts / 1400})`; }
-function bubbles() {
-  const b = document.querySelector('.bubbles'); let h = '';
-  for (let i = 0; i < 18; i++) { const s = 6 + Math.random() * 18; h += `<i style="left:${Math.random() * 100}%;width:${s}px;height:${s}px;animation-duration:${8 + Math.random() * 14}s;animation-delay:-${Math.random() * 20}s"></i>`; }
-  b.innerHTML = h;
+/* ====== Mélységmérő ====== */
+let shownPts = 0, depthAnim = null;
+function setDepth(pts) {
+  const f = Math.min(1, pts * 10 / 7000);
+  $('g-fill').style.transform = `scaleX(${f})`;
+  $('g-mark').style.left = `calc(${(f * 100).toFixed(2)}% - 2px)`;
+  if (pts === shownPts) { paintDepth(pts); return; }
+  const from = shownPts, t0 = performance.now(), dur = reduced() ? 0 : 900;
+  cancelAnimationFrame(depthAnim);
+  const step = now => {
+    const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - (1 - k) ** 3;
+    paintDepth(Math.round(from + (pts - from) * e));
+    if (k < 1) depthAnim = requestAnimationFrame(step); else shownPts = pts;
+  };
+  depthAnim = requestAnimationFrame(step);
 }
+function paintDepth(p) { $('g-depth').textContent = `${(p * 10).toLocaleString('hu-HU')} m`; $('g-pts').textContent = `${p} pont`; }
+const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/* ====== Effektek: buborékok és arany szikrák ====== */
+function fxBubbles(n) {
+  if (reduced()) return;
+  const fx = $('fx');
+  for (let i = 0; i < n; i++) {
+    const b = document.createElement('i'), sz = 6 + Math.random() * 14;
+    b.className = 'bub';
+    b.style.cssText = `left:${8 + Math.random() * 84}%;width:${sz}px;height:${sz}px;--dx:${(Math.random() * 40 - 20).toFixed(0)}px;--d:${(1.2 + Math.random() * .9).toFixed(2)}s;--dl:${(Math.random() * .35).toFixed(2)}s`;
+    fx.appendChild(b); setTimeout(() => b.remove(), 2600);
+  }
+}
+function fxSparks(n) {
+  if (reduced()) return;
+  const fx = $('fx'), fb = $('g-fb').getBoundingClientRect(), box = fx.getBoundingClientRect();
+  const x0 = fb.left - box.left + 60, y0 = fb.top - box.top + 40;
+  for (let i = 0; i < n; i++) {
+    const sp = document.createElement('i'), a = Math.random() * Math.PI * 2, r = 60 + Math.random() * 110;
+    sp.className = 'spark';
+    sp.style.cssText = `left:${x0}px;top:${y0}px;--dx:${(Math.cos(a) * r).toFixed(0)}px;--dy:${(Math.sin(a) * r).toFixed(0)}px;animation-delay:${(Math.random() * .12).toFixed(2)}s`;
+    fx.appendChild(sp); setTimeout(() => sp.remove(), 1200);
+  }
+}
+
+/* ====== Hangok (Web Audio, fájlok nélkül) ====== */
+const sfx = (() => {
+  let ctx = null, on = store.get('mm_sound', true);
+  const ac = () => { if (!on) return null; try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch { return null; } return ctx; };
+  const tone = (f, t = 0, d = .12, type = 'sine', v = .12, f2 = null) => {
+    const c = ac(); if (!c) return;
+    const o = c.createOscillator(), g = c.createGain(), s0 = c.currentTime + t;
+    o.type = type; o.frequency.setValueAtTime(f, s0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, s0 + d);
+    g.gain.setValueAtTime(0.0001, s0); g.gain.exponentialRampToValueAtTime(v, s0 + .012); g.gain.exponentialRampToValueAtTime(0.0001, s0 + d);
+    o.connect(g).connect(c.destination); o.start(s0); o.stop(s0 + d + .02);
+  };
+  const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.5];
+  return {
+    get on() { return on; },
+    set(v) { on = v; store.set('mm_sound', v); if (v) ac(); },
+    unlock() { ac(); },
+    click() { tone(1400, 0, .04, 'triangle', .05); },
+    count() { tone(660, 0, .1, 'sine', .1); },
+    go() { tone(880, 0, .09, 'sine', .1); tone(1320, .08, .16, 'sine', .1); },
+    tick() { tone(1900, 0, .035, 'square', .03); },
+    accept(t) { const b = Math.max(0, t - 1); tone(scale[b], 0, .12, 'triangle', .12); tone(scale[b + 2], .09, .2, 'triangle', .12); },
+    rare(t) { [0, 2, 4, 7].forEach((k, i) => tone(scale[Math.min(7, k)] * (t === 6 ? 1.5 : 1), .25 + i * .07, .3, 'sine', .08)); },
+    reject() { tone(220, 0, .18, 'sawtooth', .06, 140); },
+    reveal() { tone(300, 0, .25, 'sine', .05, 600); },
+    end(won) { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, i * .12, .35, 'triangle', .1)); if (won) [1318.5, 1567.98].forEach((f, i) => tone(f, .55 + i * .12, .45, 'sine', .08)); }
+  };
+})();
+function syncSoundBtn() { $('b-sound').setAttribute('aria-pressed', String(sfx.on)); $('b-sound').setAttribute('aria-label', sfx.on ? 'Hang kikapcsolása' : 'Hang bekapcsolása'); }
+$('b-sound').onclick = () => { sfx.set(!sfx.on); syncSoundBtn(); if (sfx.on) sfx.click(); };
+$('b-theme').onclick = () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme = dark ? 'light' : 'dark';
+  store.set('mm_theme', root.dataset.theme);
+};
+document.addEventListener('pointerdown', e => { sfx.unlock(); if (e.target.closest('.btn') && e.target.closest('.btn').id !== 'b-sound') sfx.click(); }, true);
+
 function setMsg(id, t, err) { const e = $(id); e.textContent = t; e.classList.toggle('err', !!err); }
 
 /* ====== Események ====== */
@@ -476,6 +560,6 @@ $('name').value = store.get('mm_name', '');
 $('tierlist').innerHTML = TIERS.slice(1).map((t, i) => `<li class="t${i + 1}"><b>${t.n}</b><br>${t.p} pont · ${t.p * 10} m</li>`).join('');
 const hash = location.hash.replace('#', '').toUpperCase();
 if (/^[A-Z0-9]{5}$/.test(hash)) { $('joincode').value = hash; setMsg('home-msg', 'Meghívtak egy szobába! Add meg a neved, és nyomd meg a Csatlakozás gombot.'); }
-bubbles(); poolInfo(); show('home');
+syncSoundBtn(); poolInfo(); show('home');
 window.__mm = {match, norm, BANK};
 })();
