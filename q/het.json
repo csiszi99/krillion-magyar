@@ -7038,7 +7038,7 @@
     4
    ],
    [
-    "húskalapács",
+    "húskalapács|klopfoló|húsklopfoló",
     4
    ],
    [
@@ -10582,7 +10582,7 @@
     1
    ],
    [
-    "atlétika|futás|maratoni futás|maraton|gátfutás|gátverseny|váltófutás|váltó|síkfutás|sprint|gyorsfutás|távolugrás|magasugrás|rúdugrás|súlylökés|diszkoszvetés|gerelyhajítás|hármasugrás|kalapácsvetés|tízpróba|hétpróba|gyaloglás|sétaverseny|akadályfutás|akadálypályás futás",
+    "atlétika|futás|maratoni futás|maraton|gátfutás|gátverseny|váltófutás|váltó|síkfutás|sprint|gyorsfutás|távolugrás|magasugrás|rúdugrás|súlylökés|diszkoszvetés|gerelyhajítás|hármasugrás|kalapácsvetés|tízpróba|hétpróba|gyaloglás|sétaverseny|akadályfutás|akadálypályás futás|diszkosz",
     1
    ],
    [
@@ -10702,7 +10702,7 @@
     5
    ],
    [
-    "trambulin",
+    "trambulin|gumiasztal",
     5
    ],
    [
@@ -22932,6 +22932,10 @@
    [
     "soulland",
     6
+   ],
+   [
+    "the north face|north face",
+    4
    ]
   ]
  },

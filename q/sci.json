@@ -8674,7 +8674,7 @@
   "hint": "",
   "a": [
    [
-    "tyrannosaurus|tirannoszaurusz|t-rex|t rex|tyrannosaurus rex|rex",
+    "tyrannosaurus|tirannoszaurusz|t-rex|t rex|tyrannosaurus rex|rex|tirannoszaurusz rex",
     1
    ],
    [
@@ -9848,6 +9848,10 @@
    [
     "lándzsahal|amphioxus",
     6
+   ],
+   [
+    "angolna",
+    4
    ]
   ]
  },
@@ -10816,6 +10820,10 @@
    [
     "rezgéstan",
     6
+   ],
+   [
+    "anglisztika",
+    5
    ]
   ]
  },
