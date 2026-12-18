@@ -258,11 +258,7 @@ function endQuestion() {
     const bonus = multi && count[a.i] === 1 ? BONUS : 0;
     return {pid, name: a.name, typed: a.text, tier: a.tier, pts: TIERS[a.tier].p + bonus, bonus};
   });
-  const given = new Set(Object.values(ans).map(a => a.i));
-  const names = arr => arr.map(x => { const n = x[0].split('|')[0]; return n.charAt(0).toUpperCase() + n.slice(1); });
-  const rare = names(q.a.filter((x, i) => x[1] >= 5 && !given.has(i)).sort((a, b) => b[1] - a[1]).slice(0, 6));
-  const common = names(q.a.filter(x => x[1] === 1).slice(0, 4));
-  S.results[S.qi] = {qid: q.id, rows, rare, common};
+  S.results[S.qi] = {qid: q.id, rows};
   S.phase = 'reveal'; S.endsAt = Date.now() + REVEAL_TIME;
   broadcast();
 }
@@ -400,8 +396,6 @@ function renderReveal(s, fresh) {
     <span class="an">${x.name ? esc(x.name) : '<i>nincs válasz</i>'}</span>
     ${x.tier ? tierBadge(x.tier) : ''}${x.bonus ? `<span class="bonus">+${x.bonus} egyedi!</span>` : ''}
     <span class="pts">${x.pts} p</span></li>`).join('');
-  $('r-rare').textContent = r.rare.length ? r.rare.join(', ') : 'A legritkábbakat ti is megtaláltátok!';
-  $('r-common').textContent = r.common.join(', ');
   $('b-next').hidden = !isHostish();
   $('b-next').textContent = s.qi + 1 < s.qids.length ? 'Következő kérdés' : 'Kör eredménye';
   setDepth(depthOf(s, myPid));
